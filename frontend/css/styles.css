@@ -1,0 +1,42 @@
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #262626;
+    border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #3f3f46;
+}
+
+.drop-active {
+    border-color: #3b82f6 !important;
+    background-color: #1a1a1a !important;
+}
+
+.state-hidden {
+    display: none !important;
+}
+
+#chat-screen:not(.state-hidden) ~ #empty-state {
+    display: none;
+}
+
+details > summary {
+    list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+    display: none;
+}
+
+details[open] > summary .chevron {
+    transform: rotate(90deg);
+}

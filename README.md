@@ -35,18 +35,22 @@ Extracts document text, creates 1024-dimensional semantic embeddings locally, in
 flowchart TB
     subgraph ClientLayer["🖥️ Client Interfaces"]
         direction LR
-        UI["🌐 Web UI\n(HTML5 / TailwindCSS)"]
-        CLI["💻 Interactive CLI\n(Python REPL)"]
+        UI["🌐 Web UI\n(HTML5 / CSS / ES Modules)"]
+        CLI["💻 Interactive CLI\n(cli/run_cli.py)"]
     end
 
     subgraph APILayer["⚡ Application & API Layer (FastAPI)"]
         direction TB
-        Lifespan["Lifecycle Manager\n(Singleton Resources)"]
-        Endpoints["REST API Endpoints\n(/api/upload, /api/chat, /api/reset)"]
+        Lifespan["Lifecycle Manager\n(Singleton RAGService)"]
+        Endpoints["REST API Routes\n(/api/health, /api/upload, /api/chat, /api/reset)"]
         ErrHandler["Global Error Classifier\n(Auth, Quota, Offline)"]
     end
 
-    subgraph IngestionPipeline["⚙️ RAG Ingestion Engine"]
+    subgraph ServiceLayer["🧩 Service Layer"]
+        RAGService["RAGService Orchestrator\n(backend/services/rag_service.py)"]
+    end
+
+    subgraph IngestionPipeline["⚙️ Ingestion & Retrieval"]
         direction TB
         Hasher["MD5 Document\nHasher"]
         PDFParser["PyMuPDF Loader\n& Text Splitter"]
@@ -62,18 +66,18 @@ flowchart TB
     end
 
     UI -->|HTTP Requests| Endpoints
-    CLI -->|Direct Ingestion & Query| IngestionPipeline
-    Endpoints --> IngestionPipeline
-    Lifespan -.->|Pre-loads| Embedder
-    Lifespan -.->|Connects| PineconeDB
+    CLI -->|Direct Calls| RAGService
+    Endpoints --> RAGService
+    Lifespan -.->|Initializes| RAGService
+    RAGService --> IngestionPipeline
 
     IngestionPipeline -->|1. Check Existing Hash| PineconeDB
     IngestionPipeline -->|2. Batch Upsert Embeddings| PineconeDB
     
-    Endpoints -->|Query Vector Search| PineconeDB
-    PineconeDB -->|Top-K Matching Chunks| Endpoints
-    Endpoints -->|Grounded Context + Prompt| OllamaEngine
-    OllamaEngine -->|Synthesized Answer + Citations| Endpoints
+    RAGService -->|Query Vector Search| PineconeDB
+    PineconeDB -->|Top-K Matching Chunks| RAGService
+    RAGService -->|Grounded Context + Prompt| OllamaEngine
+    OllamaEngine -->|Synthesized Answer + Citations| RAGService
     Endpoints -->|JSON Response| UI
 ```
 
@@ -136,7 +140,7 @@ sequenceDiagram
 | **Vector Database** | `Pinecone` | Serverless cloud vector database with metadata filtering |
 | **LLM Inference** | `Ollama` | Local, hardware-accelerated runtime executing `llama3.2` |
 | **Backend API** | `FastAPI` + `Uvicorn` | Asynchronous REST API with threadpooled compute dispatch |
-| **Frontend UI** | Modern HTML5 + `TailwindCSS` | Responsive glassmorphic interface with real-time feedback |
+| **Frontend UI** | Modular HTML5, CSS & ES Modules + `TailwindCSS` | Responsive interface with separated `api.js`, `ui.js`, and `main.js` |
 
 ---
 
@@ -144,17 +148,27 @@ sequenceDiagram
 
 ```text
 Retrieval-Augmented-Generation/
-├── app.py                  # Standalone CLI script for PDF indexing & querying
-├── main.py                 # FastAPI production backend & API endpoints
-├── rag_engine.py           # Core RAG engine, exception classes, & CLI
-├── static/
-│   └── index.html          # Modern, responsive single-page chat UI
-├── how things work/        # Architecture notes and vector search guides
-│   ├── oldRAG_knowledge.md
-│   └── vector_search_in_pinecone.md
-├── .env.example            # Environment variable template
-├── requirements.txt        # Python dependency manifest
-└── README.md               # Project documentation
+├── backend/
+│   ├── config.py                  # Centralized env vars, paths, and model/index settings
+│   ├── exceptions.py              # Typed RAG errors and error classifier
+│   ├── schemas.py                 # Pydantic request & response schemas
+│   ├── ingestion/                 # PDF loading, hashing, chunking, and pipeline
+│   ├── retrieval/                 # SentenceTransformer embedder & Pinecone vector store
+│   ├── generation/                # Ollama LLM client & RAG prompt templates
+│   ├── services/                  # RAGService orchestrator
+│   └── api/                       # FastAPI app factory, CORS, static mounts, and routes
+├── frontend/
+│   ├── index.html                 # Semantic HTML
+│   ├── css/styles.css             # Extracted styles
+│   └── js/                        # api.js, ui.js, main.js
+├── cli/
+│   └── run_cli.py                 # Interactive terminal CLI
+├── data/sample/os.pdf             # Sample PDF document
+├── docs/                          # Architecture notes and setup guides
+├── run.py                         # Root entrypoint to start the web server
+├── .env.example                   # Environment variable template
+├── requirements.txt               # Python dependency manifest
+└── README.md                      # Project documentation
 ```
 
 ---
@@ -230,10 +244,16 @@ LLM_MODEL=llama3.2
 
 ### Option A: Modern Web Application (Recommended)
 
-Start the FastAPI application with Uvicorn:
+Start the FastAPI application:
 
 ```bash
-uvicorn main:app --reload --host 127.0.0.1 --port 8000
+python run.py
+```
+
+Or directly with Uvicorn:
+
+```bash
+uvicorn backend.api.server:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Open your browser and navigate to:
@@ -252,18 +272,25 @@ http://localhost:8000
 Run the modular CLI directly from your terminal:
 
 ```bash
-python rag_engine.py
+python cli/run_cli.py
 ```
-*(By default, this processes `os.pdf` or a path configured via `PDF_FILE` environment variable).*
-
-Alternatively, run the lightweight standalone script:
-```bash
-python app.py
-```
+*(By default, this processes `data/sample/os.pdf` or a path configured via `PDF_FILE` environment variable).*
 
 ---
 
 ## 📡 API Reference
+
+### `GET /api/health`
+Returns service health status.
+
+**Response (`200 OK`):**
+```json
+{
+  "status": "ok"
+}
+```
+
+---
 
 ### `POST /api/upload`
 Uploads and processes a PDF file. Returns instantly if the document hash already exists in Pinecone.
@@ -321,7 +348,7 @@ Acknowledges a session or chat history reset.
 
 ## ⚙️ Configuration
 
-The following parameters can be customized via `.env` or adjusted within [rag_engine.py](file:///rag_engine.py):
+The following parameters can be customized via `.env` or adjusted within [backend/config.py](file:///backend/config.py):
 
 | Variable / Constant | Default Value | Description |
 | :--- | :--- | :--- |
@@ -333,6 +360,9 @@ The following parameters can be customized via `.env` or adjusted within [rag_en
 | `CHUNK_OVERLAP` | `100` | Overlap between adjacent chunks to maintain context continuity |
 | `UPSERT_BATCH_SIZE` | `100` | Number of vector records per Pinecone upsert request |
 | `ENCODE_BATCH_SIZE` | `32` | Batch size for `SentenceTransformer` inference |
+| `PDF_FILE` | `data/sample/os.pdf` | Default PDF path used by the interactive CLI |
+| `HOST` | `127.0.0.1` | Host interface bound by `run.py` |
+| `PORT` | `8000` | Port bound by `run.py` |
 
 ---
 
