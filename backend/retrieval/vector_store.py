@@ -1,5 +1,7 @@
-"""Pinecone vector store client, index operations, upsert, and search."""
+"""Vector store abstraction and Pinecone implementation."""
 
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
 import logging
 
 from pinecone import Pinecone
@@ -15,8 +17,51 @@ from backend.exceptions import RAGEngineError, classify_error
 logger = logging.getLogger(__name__)
 
 
-class VectorStore:
-    """Wrapper around Pinecone client and index operations."""
+@dataclass(frozen=True)
+class SearchMatch:
+    """Normalized vector search result returned by all vector store backends."""
+
+    id: str
+    score: float
+    text: str
+    page: int
+    pdf_hash: str
+    chunk_id: int | None = None
+
+
+class BaseVectorStore(ABC):
+    """Abstract interface for vector database backends."""
+
+    @abstractmethod
+    def check_embeddings_exist(self, pdf_hash: str) -> bool:
+        """Return ``True`` if vectors already exist for *pdf_hash*."""
+
+    @abstractmethod
+    def upsert_vectors(
+        self,
+        vectors: list[dict],
+        *,
+        batch_size: int = 100,
+    ) -> None:
+        """Upsert *vectors* into the vector store in batches."""
+
+    @abstractmethod
+    def query(
+        self,
+        vector: list[float],
+        *,
+        pdf_hash: str,
+        top_k: int = 5,
+    ) -> list[SearchMatch]:
+        """Query for the top-k matching chunks filtered by *pdf_hash*."""
+
+    @abstractmethod
+    def delete_document(self, pdf_hash: str) -> None:
+        """Delete all vectors associated with *pdf_hash*."""
+
+
+class PineconeVectorStore(BaseVectorStore):
+    """Pinecone implementation of :class:`BaseVectorStore`."""
 
     def __init__(
         self,
@@ -84,10 +129,10 @@ class VectorStore:
         *,
         pdf_hash: str,
         top_k: int = 5,
-    ):
+    ) -> list[SearchMatch]:
         """Query Pinecone for the top-k matching chunks filtered by *pdf_hash*."""
         try:
-            return self.index.query(
+            results = self.index.query(
                 vector=vector,
                 top_k=top_k,
                 include_metadata=True,
@@ -95,3 +140,30 @@ class VectorStore:
             )
         except Exception as exc:
             classify_error(exc)
+
+        matches: list[SearchMatch] = []
+        for match in getattr(results, "matches", []) or []:
+            metadata = getattr(match, "metadata", None) or {}
+            raw_chunk_id = metadata.get("chunk_id")
+            matches.append(
+                SearchMatch(
+                    id=str(match.id),
+                    score=float(match.score),
+                    text=str(metadata.get("text", "")),
+                    page=int(metadata.get("page", 0)),
+                    pdf_hash=str(metadata.get("pdf_hash", pdf_hash)),
+                    chunk_id=int(raw_chunk_id) if raw_chunk_id is not None else None,
+                )
+            )
+        return matches
+
+    def delete_document(self, pdf_hash: str) -> None:
+        """Delete all Pinecone vectors associated with *pdf_hash*."""
+        try:
+            self.index.delete(filter={"pdf_hash": pdf_hash})
+        except Exception as exc:
+            classify_error(exc)
+
+
+# Backwards-compatible alias
+VectorStore = PineconeVectorStore

@@ -74,8 +74,12 @@ export function renderSources(sources) {
     const items = sources.map((src, idx) => {
         if (src !== null && typeof src === "object") {
             const page = src.page ?? src.page_number ?? idx + 1;
-            const score = src.score !== undefined ? Number(src.score).toFixed(3) : null;
+            const score = src.score !== undefined ? Number(src.score).toFixed(4) : null;
             const chunkText = src.text || src.content || src.chunk || "";
+            const chunkLabel =
+                src.chunk_id !== null && src.chunk_id !== undefined
+                    ? `<span class="font-mono text-[10px] text-[#71717a]">chunk #${esc(String(src.chunk_id))}</span>`
+                    : "";
 
             return `
             <details class="border border-[#262626] rounded bg-[#0a0a0a]">
@@ -85,6 +89,7 @@ export function renderSources(sources) {
                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
                         </svg>
                         <span class="font-mono text-[11px]">Page ${esc(String(page))}</span>
+                        ${chunkLabel}
                     </span>
                     ${score !== null ? `<span class="font-mono text-[11px] text-[#a1a1aa]">score: ${esc(score)}</span>` : ""}
                 </summary>
@@ -108,7 +113,7 @@ export function renderSources(sources) {
                 </svg>
                 <span class="font-medium">Sources</span>
             </span>
-            <span class="font-mono text-[11px]">${sources.length} ${sources.length === 1 ? "page" : "pages"}</span>
+            <span class="font-mono text-[11px]">${sources.length} ${sources.length === 1 ? "source" : "sources"}</span>
         </summary>
         <div class="p-2 pt-0 space-y-1.5 border-t border-[#262626] mt-0 pt-2">
             ${items}

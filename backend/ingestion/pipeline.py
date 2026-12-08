@@ -6,7 +6,8 @@ from backend.config import ENCODE_BATCH_SIZE
 from backend.ingestion.chunker import split_documents
 from backend.ingestion.loader import load_pdf
 from backend.retrieval.embeddings import Embedder
-from backend.retrieval.vector_store import VectorStore
+from backend.retrieval.hybrid import BM25Store
+from backend.retrieval.vector_store import BaseVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +17,8 @@ def ingest_pdf(
     pdf_hash: str,
     *,
     embedder: Embedder,
-    vector_store: VectorStore,
+    vector_store: BaseVectorStore,
+    bm25_store: BM25Store | None = None,
 ) -> int:
     """Load, chunk, embed, and upsert a PDF into the vector store.
 
@@ -44,4 +46,18 @@ def ingest_pdf(
     ]
 
     vector_store.upsert_vectors(vectors)
+
+    if bm25_store is not None:
+        bm25_chunks = [
+            {
+                "id": vec["id"],
+                "text": vec["metadata"]["text"],
+                "page": vec["metadata"]["page"],
+                "pdf_hash": vec["metadata"]["pdf_hash"],
+                "chunk_id": vec["metadata"]["chunk_id"],
+            }
+            for vec in vectors
+        ]
+        bm25_store.build_and_save(pdf_hash, bm25_chunks)
+
     return len(vectors)

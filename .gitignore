@@ -21,3 +21,7 @@ __pycache__/
 
 # Code runner temporary execution files
 tempCodeRunnerFile.py
+
+# Local embedded vector DB storage
+data/qdrant/
+data/bm25/

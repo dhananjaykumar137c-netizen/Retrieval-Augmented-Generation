@@ -20,7 +20,7 @@ def chat(request: Request, req: ChatRequest):
         req.pdf_hash,
         top_k=req.top_k,
     )
-    return ChatResponse(answer=result["answer"], sources=result["pages"])
+    return ChatResponse(answer=result["answer"], sources=result["sources"])
 
 
 @router.post("/reset", response_model=ResetResponse)
